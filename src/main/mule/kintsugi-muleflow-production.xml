@@ -1,0 +1,252 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<mule xmlns:ee="http://www.mulesoft.org/schema/mule/ee/core"
+      xmlns:http="http://www.mulesoft.org/schema/mule/http"
+      xmlns="http://www.mulesoft.org/schema/mule/core"
+      xmlns:doc="http://www.mulesoft.org/schema/mule/documentation"
+      xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation="
+http://www.mulesoft.org/schema/mule/http http://www.mulesoft.org/schema/mule/http/current/mule-http.xsd http://www.mulesoft.org/schema/mule/core 
+      http://www.mulesoft.org/schema/mule/core/current/mule.xsd
+      http://www.mulesoft.org/schema/mule/http 
+      http://www.mulesoft.org/schema/mule/http/current/mule-http.xsd
+http://www.mulesoft.org/schema/mule/ee/core http://www.mulesoft.org/schema/mule/ee/core/current/mule-ee.xsd">
+
+    <!-- HTTP Listener Configuration -->
+    <http:listener-config name="HTTP_Listener_config" doc:name="HTTP Listener config">
+        <http:listener-connection host="0.0.0.0" port="8081" />
+    </http:listener-config>
+    
+    
+    <http:request-config name="HTTP_Request_ngrok_Webhook" doc:name="HTTP Request config">
+    <http:request-connection 
+        host="soign-ria-emanative.ngrok-free.dev" 
+        port="443" 
+        protocol="HTTPS"/>
+</http:request-config>
+
+    <!-- Main Flow: Process Call from Lambda -->
+    <flow name="connect-to-kintsugi-flow" doc:name="connect-to-kintsugi-flow">
+        
+        <!-- Receive data from Lambda -->
+        <http:listener doc:name="Receive from Lambda" 
+                       config-ref="HTTP_Listener_config" 
+                       path="/api/process-call"/>
+        
+        <logger level="INFO" 
+                doc:name="Log - Lambda Request Received" 
+                message="
+================================================================================
+📞 INCOMING CALL DATA FROM LAMBDA
+================================================================================
+Payload: #[payload]
+Timestamp: #[now()]
+================================================================================"/>
+        
+        <!-- Store original call data -->
+        <set-variable value="#[payload]" 
+                      doc:name="Store Call Data" 
+                      variableName="callData"/>
+        
+        <!-- Extract call information -->
+        <set-variable value="#[vars.callData.contactId default 'unknown-contact']" 
+                      doc:name="Extract Contact ID" 
+                      variableName="contactId"/>
+        
+        <set-variable value="#[vars.callData.phoneNumber default 'unknown-phone']" 
+                      doc:name="Extract Phone Number" 
+                      variableName="phoneNumber"/>
+        
+        <logger level="INFO" 
+                doc:name="Log - Call Info Extracted" 
+                message="
+Contact ID: #[vars.contactId]
+Phone Number: #[vars.phoneNumber]
+Agent: #[vars.callData.agentUsername default 'unknown']
+Queue: #[vars.callData.queueName default 'unknown']
+Duration: #[vars.callData.duration default 0] seconds
+Recording URL: #[vars.callData.recordingUrl default 'no-recording']"/>
+        
+        <!-- Simulate KintsugiHealth Analysis -->
+        <logger level="INFO" 
+                doc:name="Log - Starting Analysis" 
+                message="
+================================================================================
+🏥 SIMULATING KINTSUGIHEALTH ANALYSIS
+================================================================================
+Note: Using mock data until real API key is provided
+Processing contact: #[vars.contactId]
+================================================================================"/>
+        
+        <!-- Generate random but realistic results -->
+        <ee:transform doc:name="Generate Mock Kintsugi Results" doc:id="c00f3f75-52e2-4a93-8077-c8d9841ee8b4" >
+			<ee:message >
+				<ee:set-payload ><![CDATA[%dw 2.0
+output application/json
+import * from dw::core::Strings
+---
+{
+    // Simulated KintsugiHealth Response
+    analysis_results: {
+        anxiety: ["no_or_minimal", "moderate", "moderately_severe", "severe"][randomInt(4)],
+        depression: ["no_to_mild", "mild_to_moderate", "moderate_to_severe"][randomInt(3)],
+        prediction_id: "kintsugi-pred-" ++ uuid(),
+        user_id: vars.contactId,
+        confidence_score: (randomInt(25) + 75) / 100,
+        analysis_timestamp: now(),
+        processing_time_ms: randomInt(2000) + 1000
+    },
+    // Original call metadata
+    call_info: {
+        contact_id: vars.contactId,
+        phone_number: vars.phoneNumber,
+        agent_username: vars.callData.agentUsername default "unknown",
+        queue_name: vars.callData.queueName default "unknown",
+        initiation_timestamp: vars.callData.initiationTimestamp,
+        duration_seconds: vars.callData.duration default 0,
+        recording_url: vars.callData.recordingUrl default "no-recording"
+    },
+    // System info
+    system_info: {
+        environment: "CloudHub Production",
+        mode: "Mock KintsugiHealth (Demo)",
+        processed_at: now(),
+        mulesoft_app: "kintsugi-project-demo-dev",
+        status: "Success"
+    }
+}]]></ee:set-payload>
+			</ee:message>
+		</ee:transform>
+        
+        <logger level="INFO" 
+                doc:name="Log - Analysis Complete" 
+                message="
+================================================================================
+✅ KINTSUGIHEALTH ANALYSIS COMPLETE (MOCK)
+================================================================================
+User ID: #[payload.analysis_results.user_id]
+Prediction ID: #[payload.analysis_results.prediction_id]
+Anxiety Level: #[payload.analysis_results.anxiety]
+Depression Level: #[payload.analysis_results.depression]
+Confidence Score: #[payload.analysis_results.confidence_score]
+Processing Time: #[payload.analysis_results.processing_time_ms]ms
+================================================================================"/>
+        
+        <!-- Store results -->
+        <set-variable value="#[payload]" 
+                      doc:name="Store Complete Results" 
+                      variableName="completeResults"/>
+        
+        <!-- Format final response for Lambda -->
+        <set-payload value='#[%dw 2.0
+output application/json
+---
+{
+    success: true,
+    message: "Call processed successfully with mock KintsugiHealth data",
+    contact_id: vars.contactId,
+    kintsugi_analysis: vars.completeResults.analysis_results,
+    call_metadata: vars.completeResults.call_info,
+    timestamp: now(),
+    next_steps: {
+        salesforce_integration: "Ready to implement when needed",
+        real_kintsugi_api: "Awaiting production API key"
+    }
+}]' 
+        doc:name="Format Final Response"/>
+        
+        <logger level="INFO" 
+                doc:name="Log - Response to Lambda" 
+                message="
+================================================================================
+📤 SENDING RESPONSE TO LAMBDA
+================================================================================
+Response: #[payload]
+================================================================================"/>
+        
+    </flow>
+
+    <!-- Health Check Endpoint -->
+    <flow name="health-check-flow" doc:name="health-check-flow">
+        <http:listener doc:name="Health Check" 
+                       config-ref="HTTP_Listener_config" 
+                       path="/health"/>
+        
+        <set-payload value='#[{
+            "status": "healthy",
+            "service": "KintsugiHealth Integration (Mock Mode)",
+            "version": "1.0",
+            "timestamp": now(),
+            "endpoints": {
+                "process_call": "/api/process-call",
+                "health": "/health"
+            }
+        }]' 
+        doc:name="Health Response"/>
+        
+        <logger level="INFO" 
+                doc:name="Health Check Log" 
+                message="Health check performed at #[now()]"/>
+    </flow>
+
+    <!-- Error Handler -->
+    
+    
+ 
+
+<!-- Test Flow: Send Webhook to Flask -->
+<flow name="test-send-webhook-to-flask" doc:name="test-send-webhook-to-flask">
+    
+    <!-- Trigger endpoint -->
+    <http:listener doc:name="Test Trigger" 
+                   config-ref="HTTP_Listener_config" 
+                   path="/api/test-send-webhook"/>
+    
+    <logger level="INFO" 
+            doc:name="Log Start" 
+            message="Sending test webhook to Flask via ngrok..."/>
+    
+    <!-- Generate test data -->
+    <set-payload value='#[%dw 2.0
+output application/json
+---
+{
+    "user_id": "mulesoft-test-" ++ now() as String,
+    "salesforce_id": "a034X00001MULE",
+    "predicted_score_depression": randomInt(100) / 100,
+    "predicted_score_anxiety": randomInt(100) / 100
+}]' 
+    doc:name="Generate Test Data"/>
+    
+    <logger level="INFO" 
+            doc:name="Log Payload" 
+            message="Sending payload: #[payload]"/>
+    
+    <!-- Send to Flask via ngrok -->
+    <http:request method="POST" 
+                  doc:name="Send to Flask via ngrok" 
+                  config-ref="HTTP_Request_ngrok_Webhook" 
+                  path="/api/webhook/kintsugi-results">
+        <http:headers>
+            <![CDATA[#[output application/java
+            ---
+            {
+                "Content-Type" : "application/json"
+            }]]]>
+        </http:headers>
+    </http:request>
+    
+    <logger level="INFO" 
+            doc:name="Log Flask Response" 
+            message="Flask Response: #[payload]"/>
+    
+    <!-- Return response -->
+    <set-payload value='#[{
+        "success": true,
+        "message": "Webhook sent to Flask successfully",
+        "flask_response": payload
+    }]' 
+    doc:name="Return Response"/>
+    
+</flow>
+    
+    
+</mule>
